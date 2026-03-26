@@ -1,6 +1,10 @@
 import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:pedometer/pedometer.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   runApp(const StepCounterApp());
@@ -27,16 +31,136 @@ class StepCounterApp extends StatelessWidget {
   }
 }
 
-class StepCounterHomePage extends StatelessWidget {
+class StepCounterHomePage extends StatefulWidget {
   const StepCounterHomePage({super.key});
 
+  @override
+  State<StepCounterHomePage> createState() => _StepCounterHomePageState();
+}
+
+class _StepCounterHomePageState extends State<StepCounterHomePage> {
   static const int dailyGoal = 10000;
-  static const int currentSteps = 7842;
+  static const String _baselineDateKeyName = 'baseline_date';
+  static const String _baselineStepKeyName = 'baseline_steps';
+
+  StreamSubscription<StepCount>? _stepCountSubscription;
+  int _stepsToday = 0;
+  int _baselineSteps = 0;
+  bool _isLoading = true;
+  bool _hasPermission = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _initializeStepTracking();
+  }
+
+  @override
+  void dispose() {
+    _stepCountSubscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _initializeStepTracking() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    final granted = await _requestActivityPermission();
+    if (!granted) {
+      if (!mounted) return;
+      setState(() {
+        _hasPermission = false;
+        _isLoading = false;
+      });
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _hasPermission = true;
+    });
+
+    await _restoreBaseline();
+    _startStepStream();
+  }
+
+  Future<bool> _requestActivityPermission() async {
+    var status = await Permission.activityRecognition.status;
+    if (status.isGranted) return true;
+
+    status = await Permission.activityRecognition.request();
+    return status.isGranted;
+  }
+
+  Future<void> _restoreBaseline() async {
+    final prefs = await SharedPreferences.getInstance();
+    final dateKey = _todayKey();
+    final savedDate = prefs.getString(_baselineDateKeyName);
+    final savedBaseline = prefs.getInt(_baselineStepKeyName);
+
+    if (savedDate == dateKey && savedBaseline != null) {
+      _baselineSteps = savedBaseline;
+    } else {
+      _baselineSteps = 0;
+      await prefs.setString(_baselineDateKeyName, dateKey);
+      await prefs.remove(_baselineStepKeyName);
+    }
+  }
+
+  void _startStepStream() {
+    _stepCountSubscription?.cancel();
+    _stepCountSubscription = Pedometer.stepCountStream.listen(
+      _onStepCount,
+      onError: _onStepError,
+      cancelOnError: false,
+    );
+  }
+
+  Future<void> _onStepCount(StepCount event) async {
+    final prefs = await SharedPreferences.getInstance();
+    final dateKey = _todayKey();
+    final savedDate = prefs.getString(_baselineDateKeyName);
+
+    if (savedDate != dateKey) {
+      _baselineSteps = event.steps;
+      await prefs.setString(_baselineDateKeyName, dateKey);
+      await prefs.setInt(_baselineStepKeyName, _baselineSteps);
+    } else if (_baselineSteps == 0) {
+      _baselineSteps = prefs.getInt(_baselineStepKeyName) ?? event.steps;
+      await prefs.setInt(_baselineStepKeyName, _baselineSteps);
+    }
+
+    final calculated = event.steps - _baselineSteps;
+    if (!mounted) return;
+    setState(() {
+      _stepsToday = calculated < 0 ? 0 : calculated;
+      _isLoading = false;
+      _errorMessage = null;
+    });
+  }
+
+  void _onStepError(dynamic error) {
+    if (!mounted) return;
+    setState(() {
+      _isLoading = false;
+      _errorMessage = 'Step sensor is unavailable on this device.';
+    });
+  }
+
+  String _todayKey() {
+    final now = DateTime.now();
+    final month = now.month.toString().padLeft(2, '0');
+    final day = now.day.toString().padLeft(2, '0');
+    return '${now.year}-$month-$day';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final progress = currentSteps / dailyGoal;
-    final remaining = dailyGoal - currentSteps;
+    final progress = (_stepsToday / dailyGoal).clamp(0.0, 1.0);
+    final remaining = dailyGoal - _stepsToday;
 
     return Scaffold(
       body: SafeArea(
@@ -59,15 +183,29 @@ class StepCounterHomePage extends StatelessWidget {
                       color: const Color(0xFF6B7280),
                     ),
               ),
+              if (_isLoading) ...[
+                const SizedBox(height: 16),
+                const LinearProgressIndicator(
+                  borderRadius: BorderRadius.all(Radius.circular(999)),
+                  minHeight: 5,
+                ),
+              ],
+              if (!_hasPermission) ...[
+                const SizedBox(height: 16),
+                _PermissionCard(onGrantTap: _initializeStepTracking),
+              ] else if (_errorMessage != null) ...[
+                const SizedBox(height: 16),
+                _ErrorCard(message: _errorMessage!, onRetryTap: _initializeStepTracking),
+              ],
               const SizedBox(height: 28),
-              _StepRing(progress: progress, steps: currentSteps, goal: dailyGoal),
+              _StepRing(progress: progress, steps: _stepsToday, goal: dailyGoal),
               const SizedBox(height: 24),
               Row(
                 children: [
                   Expanded(
                     child: _StatCard(
                       title: 'Distance',
-                      value: '${(currentSteps * 0.00075).toStringAsFixed(2)} km',
+                      value: '${(_stepsToday * 0.00075).toStringAsFixed(2)} km',
                       icon: Icons.route_rounded,
                     ),
                   ),
@@ -75,7 +213,7 @@ class StepCounterHomePage extends StatelessWidget {
                   Expanded(
                     child: _StatCard(
                       title: 'Calories',
-                      value: '${(currentSteps * 0.04).toStringAsFixed(0)} kcal',
+                      value: '${(_stepsToday * 0.04).toStringAsFixed(0)} kcal',
                       icon: Icons.local_fire_department_rounded,
                     ),
                   ),
@@ -89,6 +227,75 @@ class StepCounterHomePage extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PermissionCard extends StatelessWidget {
+  const _PermissionCard({required this.onGrantTap});
+
+  final VoidCallback onGrantTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.privacy_tip_outlined, color: Color(0xFF9A3412)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Allow Activity Recognition to read your phone step counter.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: const Color(0xFF7C2D12),
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+          ),
+          TextButton(onPressed: onGrantTap, child: const Text('Allow')),
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorCard extends StatelessWidget {
+  const _ErrorCard({required this.message, required this.onRetryTap});
+
+  final String message;
+  final VoidCallback onRetryTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline, color: Color(0xFFB91C1C)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: const Color(0xFF7F1D1D),
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+          ),
+          TextButton(onPressed: onRetryTap, child: const Text('Retry')),
+        ],
       ),
     );
   }
