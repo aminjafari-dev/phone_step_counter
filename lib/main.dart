@@ -46,6 +46,7 @@ class _StepCounterHomePageState extends State<StepCounterHomePage> {
   StreamSubscription<StepCount>? _stepCountSubscription;
   int _stepsToday = 0;
   int _baselineSteps = 0;
+  int _selectedNavIndex = 0;
   bool _isLoading = true;
   bool _hasPermission = false;
   String? _errorMessage;
@@ -163,6 +164,37 @@ class _StepCounterHomePageState extends State<StepCounterHomePage> {
     final remaining = dailyGoal - _stepsToday;
 
     return Scaffold(
+      bottomNavigationBar: NavigationBar(
+        height: 72,
+        selectedIndex: _selectedNavIndex,
+        onDestinationSelected: (index) {
+          setState(() {
+            _selectedNavIndex = index;
+          });
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.directions_walk_outlined),
+            selectedIcon: Icon(Icons.directions_walk),
+            label: 'Today',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.insights_outlined),
+            selectedIcon: Icon(Icons.insights),
+            label: 'Insights',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.flag_outlined),
+            selectedIcon: Icon(Icons.flag),
+            label: 'Goals',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings),
+            label: 'Settings',
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(24),
