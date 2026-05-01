@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 import 'package:pedometer/pedometer.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:phone_step_counter/liquid_glass.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -27,10 +28,21 @@ class StepCounterApp extends StatelessWidget {
           brightness: Brightness.dark,
         ),
       ),
-      home: const StepCounterHomePage(),
+      home: const Home(),
     );
   }
 }
+
+
+class Home extends StatelessWidget {
+  const Home({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const LiquidGlassTest();
+  }
+}
+
 
 class StepCounterHomePage extends StatefulWidget {
   const StepCounterHomePage({super.key});
@@ -594,19 +606,19 @@ class _LiquidGlassSquare extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return LiquidGlass.withOwnLayer(
-      settings: const LiquidGlassSettings(
-        thickness: 16,
-        glassColor: Color(0x00FFFFFF),
+      settings:  LiquidGlassSettings(
+        thickness: 20,
+        glassColor: Colors.black.withValues(alpha: 0.2),
         lightIntensity: 1.3,
         blur: 0,
       ),
-      shape: LiquidRoundedSuperellipse(borderRadius: 22),
+      shape: LiquidRoundedSuperellipse(borderRadius: 220),
       child: SizedBox.square(
         dimension: 100,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: const Color(0x22FFFFFF), width: 1),
+            borderRadius: BorderRadius.circular(80),
+            border: Border.all(color: Colors.black.withValues(alpha: 0.02), width: 10),
           ),
         ),
       ),
