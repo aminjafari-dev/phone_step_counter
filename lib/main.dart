@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 import 'package:pedometer/pedometer.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,10 +21,10 @@ class StepCounterApp extends StatelessWidget {
       title: 'Step Counter',
       theme: ThemeData(
         useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFFF4F7FB),
+        scaffoldBackgroundColor: const Color(0xFF000000),
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFF6F7BFF),
-          brightness: Brightness.light,
+          brightness: Brightness.dark,
         ),
       ),
       home: const StepCounterHomePage(),
@@ -42,6 +43,7 @@ class _StepCounterHomePageState extends State<StepCounterHomePage> {
   static const int dailyGoal = 10000;
   static const String _baselineDateKeyName = 'baseline_date';
   static const String _baselineStepKeyName = 'baseline_steps';
+  static const double _glassSquareSize = 100;
 
   StreamSubscription<StepCount>? _stepCountSubscription;
   int _stepsToday = 0;
@@ -50,6 +52,7 @@ class _StepCounterHomePageState extends State<StepCounterHomePage> {
   bool _isLoading = true;
   bool _hasPermission = false;
   String? _errorMessage;
+  Offset _glassOffset = const Offset(24, 96);
 
   @override
   void initState() {
@@ -196,68 +199,115 @@ class _StepCounterHomePageState extends State<StepCounterHomePage> {
         ],
       ),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Today',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF111827),
-                    ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Keep moving, you are doing great.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: const Color(0xFF6B7280),
-                    ),
-              ),
-              if (_isLoading) ...[
-                const SizedBox(height: 16),
-                const LinearProgressIndicator(
-                  borderRadius: BorderRadius.all(Radius.circular(999)),
-                  minHeight: 5,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final maxX = (constraints.maxWidth - _glassSquareSize).clamp(
+              0.0,
+              double.infinity,
+            );
+            final maxY = (constraints.maxHeight - _glassSquareSize).clamp(
+              0.0,
+              double.infinity,
+            );
+
+            final clampedOffset = Offset(
+              _glassOffset.dx.clamp(0.0, maxX),
+              _glassOffset.dy.clamp(0.0, maxY),
+            );
+
+            return Stack(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Today',
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFFF9FAFB),
+                            ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Keep moving, you are doing great.',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: const Color(0xFFD1D5DB),
+                        ),
+                      ),
+                      if (_isLoading) ...[
+                        const SizedBox(height: 16),
+                        const LinearProgressIndicator(
+                          borderRadius: BorderRadius.all(Radius.circular(999)),
+                          minHeight: 5,
+                        ),
+                      ],
+                      if (!_hasPermission) ...[
+                        const SizedBox(height: 16),
+                        _PermissionCard(onGrantTap: _initializeStepTracking),
+                      ] else if (_errorMessage != null) ...[
+                        const SizedBox(height: 16),
+                        _ErrorCard(
+                          message: _errorMessage!,
+                          onRetryTap: _initializeStepTracking,
+                        ),
+                      ],
+                      const SizedBox(height: 28),
+                      _StepRing(
+                        progress: progress,
+                        steps: _stepsToday,
+                        goal: dailyGoal,
+                      ),
+                      const SizedBox(height: 24),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _StatCard(
+                              title: 'Distance',
+                              value:
+                                  '${(_stepsToday * 0.00075).toStringAsFixed(2)} km',
+                              icon: Icons.route_rounded,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _StatCard(
+                              title: 'Calories',
+                              value:
+                                  '${(_stepsToday * 0.04).toStringAsFixed(0)} kcal',
+                              icon: Icons.local_fire_department_rounded,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      _ProgressInfo(
+                        progress: progress,
+                        remainingSteps: remaining > 0 ? remaining : 0,
+                      ),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  left: clampedOffset.dx,
+                  top: clampedOffset.dy,
+                  child: GestureDetector(
+                    onPanUpdate: (details) {
+                      setState(() {
+                        _glassOffset = Offset(
+                          (_glassOffset.dx + details.delta.dx).clamp(0.0, maxX),
+                          (_glassOffset.dy + details.delta.dy).clamp(0.0, maxY),
+                        );
+                      });
+                    },
+                    child: const _LiquidGlassSquare(),
+                  ),
                 ),
               ],
-              if (!_hasPermission) ...[
-                const SizedBox(height: 16),
-                _PermissionCard(onGrantTap: _initializeStepTracking),
-              ] else if (_errorMessage != null) ...[
-                const SizedBox(height: 16),
-                _ErrorCard(message: _errorMessage!, onRetryTap: _initializeStepTracking),
-              ],
-              const SizedBox(height: 28),
-              _StepRing(progress: progress, steps: _stepsToday, goal: dailyGoal),
-              const SizedBox(height: 24),
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatCard(
-                      title: 'Distance',
-                      value: '${(_stepsToday * 0.00075).toStringAsFixed(2)} km',
-                      icon: Icons.route_rounded,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _StatCard(
-                      title: 'Calories',
-                      value: '${(_stepsToday * 0.04).toStringAsFixed(0)} kcal',
-                      icon: Icons.local_fire_department_rounded,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              _ProgressInfo(
-                progress: progress,
-                remainingSteps: remaining > 0 ? remaining : 0,
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -286,9 +336,9 @@ class _PermissionCard extends StatelessWidget {
             child: Text(
               'Allow Activity Recognition to read your phone step counter.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: const Color(0xFF7C2D12),
-                    fontWeight: FontWeight.w600,
-                  ),
+                color: const Color(0xFF7C2D12),
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           TextButton(onPressed: onGrantTap, child: const Text('Allow')),
@@ -321,9 +371,9 @@ class _ErrorCard extends StatelessWidget {
             child: Text(
               message,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: const Color(0xFF7F1D1D),
-                    fontWeight: FontWeight.w600,
-                  ),
+                color: const Color(0xFF7F1D1D),
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           TextButton(onPressed: onRetryTap, child: const Text('Retry')),
@@ -387,15 +437,15 @@ class _StepRing extends StatelessWidget {
                   Text(
                     '$steps',
                     style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF111827),
-                        ),
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF111827),
+                    ),
                   ),
                   Text(
                     'of $goal steps',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: const Color(0xFF6B7280),
-                        ),
+                      color: const Color(0xFF6B7280),
+                    ),
                   ),
                 ],
               ),
@@ -479,16 +529,16 @@ class _StatCard extends StatelessWidget {
           Text(
             value,
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF111827),
-                ),
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF111827),
+            ),
           ),
           const SizedBox(height: 4),
           Text(
             title,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: const Color(0xFF6B7280),
-                ),
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: const Color(0xFF6B7280)),
           ),
         ],
       ),
@@ -497,10 +547,7 @@ class _StatCard extends StatelessWidget {
 }
 
 class _ProgressInfo extends StatelessWidget {
-  const _ProgressInfo({
-    required this.progress,
-    required this.remainingSteps,
-  });
+  const _ProgressInfo({required this.progress, required this.remainingSteps});
 
   final double progress;
   final int remainingSteps;
@@ -521,18 +568,47 @@ class _ProgressInfo extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.check_circle_outline_rounded, color: Color(0xFF5463DF)),
+          const Icon(
+            Icons.check_circle_outline_rounded,
+            color: Color(0xFF5463DF),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               '$percent% completed. $label',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: const Color(0xFF374151),
-                    fontWeight: FontWeight.w600,
-                  ),
+                color: const Color(0xFF374151),
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _LiquidGlassSquare extends StatelessWidget {
+  const _LiquidGlassSquare();
+
+  @override
+  Widget build(BuildContext context) {
+    return LiquidGlass.withOwnLayer(
+      settings: const LiquidGlassSettings(
+        thickness: 16,
+        glassColor: Color(0x00FFFFFF),
+        lightIntensity: 1.3,
+        blur: 0,
+      ),
+      shape: LiquidRoundedSuperellipse(borderRadius: 22),
+      child: SizedBox.square(
+        dimension: 100,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: const Color(0x22FFFFFF), width: 1),
+          ),
+        ),
       ),
     );
   }

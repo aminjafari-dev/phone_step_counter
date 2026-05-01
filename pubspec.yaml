@@ -37,6 +37,7 @@ dependencies:
   pedometer: ^4.0.2
   permission_handler: ^11.4.0
   shared_preferences: ^2.5.3
+  liquid_glass_renderer: ^0.2.0-dev.4
 
 dev_dependencies:
   flutter_test:
